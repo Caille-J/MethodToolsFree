@@ -26,10 +26,22 @@ window.TopoCarte = (() => {
   };
 
   /* Styles des points : arrêts (bleu plein), lieux (CARRÉS gris,
-     V2.4), objet survolé/surligné (contour orange, plus gros). */
-  const STYLE_ARRET = { radius: 8, color: "#0a4ab5", weight: 2, fillColor: "#1266e5", fillOpacity: 0.95 };
+     V2.4), objet survolé/surligné (contour orange, plus gros).
+     V2.7 : le RAYON des points d'arrêts est RÉGLABLE (⚙ de la carte) —
+     avec des centaines d'arrêts, des points trop gros rendent la carte
+     illisible (demande de Jules). tailles en pixels. */
+  const TAILLES_POINTS = { petit: 3, normal: 5, grand: 8, tresgrand: 12 };
+  const styleArret = () => {
+    const t = dernierReglages && dernierReglages.taille;
+    const r = TAILLES_POINTS[t] != null ? TAILLES_POINTS[t] : TAILLES_POINTS.normal;
+    return { radius: r, color: "#0a4ab5", weight: 2, fillColor: "#1266e5", fillOpacity: 0.95 };
+  };
   const STYLE_LIEU = { color: "#64748b", weight: 2, fillColor: "#cbd5e1", fillOpacity: 1 };
-  const STYLE_SURBRILLANCE = { radius: 12, color: "#f59e0b", weight: 4, fillColor: "#f59e0b", fillOpacity: 0.95 };
+  const styleSurbrillance = () => {
+    const t = dernierReglages && dernierReglages.taille;
+    const r = TAILLES_POINTS[t] != null ? TAILLES_POINTS[t] : TAILLES_POINTS.normal;
+    return { radius: r + 4, color: "#f59e0b", weight: 4, fillColor: "#f59e0b", fillOpacity: 0.95 };
+  };
 
   let carte = null, fondCourant = null, coucheArrets = null, coucheLieux = null;
   let dernierReglages = null;
@@ -77,12 +89,15 @@ window.TopoCarte = (() => {
   }
 
   /* Fabrique un POINT (cercle) interactif : popup, étiquette, clic de
-     sélection, survol qui prévient l'explorateur. */
-  function point(lat, lng, style, popupHtml, objet, opts, couche) {
+     sélection, survol qui prévient l'explorateur.
+     V2.7 : num = numéro d'ordre dans l'itinéraire en cours de création
+     (tooltip permanent bleu, à la place de l'étiquette de nom). */
+  function point(lat, lng, style, popupHtml, objet, opts, couche, num) {
     const m = L.circleMarker([lat, lng], style);
     m._styleNormal = style;                            // pour restaurer après surbrillance.
     m.bindPopup(popupHtml);
-    if (opts && opts.etiquettes) m.bindTooltip(escLocal(objet.nom), { permanent: true, direction: "top", className: "topo-etiquette" });
+    if (num != null) m.bindTooltip(num, { permanent: true, direction: "top", className: "topo-num" });
+    else if (opts && opts.etiquettes) m.bindTooltip(escLocal(objet.nom), { permanent: true, direction: "top", className: "topo-etiquette" });
     m.on("click", () => { if (opts && opts.selection) opts.selection(objet); });
     m.on("mouseover", () => { if (opts && opts.survol) opts.survol(objet.id); surbrillance(objet.id); });
     m.on("mouseout", () => { if (opts && opts.survol) opts.survol(null); surbrillance(null); });
@@ -115,9 +130,15 @@ window.TopoCarte = (() => {
     if (coucheLieux) coucheLieux.clearLayers();
     marqueurs.clear();
     idSurligne = null;
+    /* V2.7 : pendant la création d'un itinéraire, opts.cheminSel = liste
+       ORDONNÉE des ids d'arrêts sélectionnés — chaque point sélectionné
+       est orange et porte un PERMANENT tooltip = sa position (1, 2, 3…). */
+    const selChemin = (opts && opts.cheminSel) || null;
     arrets.forEach(a => {
       if (a.lat == null || a.lng == null) return;      // arrêt pas encore géolocalisé.
-      point(a.lat, a.lng, STYLE_ARRET, "<b>" + escLocal(a.nom) + "</b><br><small>Arrêt " + escLocal(a.abrev) + "</small>", a, opts, coucheArrets);
+      const rang = selChemin ? selChemin.indexOf(a.id) : -1;
+      const st = rang >= 0 ? { ...styleArret(), fillColor: "#f59e0b", color: "#b45309" } : styleArret();
+      point(a.lat, a.lng, st, "<b>" + escLocal(a.nom) + "</b><br><small>Arrêt " + escLocal(a.abrev) + "</small>", a, opts, coucheArrets, rang >= 0 ? String(rang + 1) : null);
     });
     const lieuxDessiner = (opts && (opts.lieux || opts.lieuxLibres)) || [];
     lieuxDessiner.forEach(l => {
@@ -133,12 +154,12 @@ window.TopoCarte = (() => {
   function surbrillance(id) {
     if (idSurligne && marqueurs.has(idSurligne)) {
       const m = marqueurs.get(idSurligne);
-      m.setStyle(m._styleNormal || STYLE_ARRET);       // retour au style d'origine (bleu ou gris).
+      m.setStyle(m._styleNormal || styleArret());       // retour au style d'origine (bleu ou gris).
     }
     idSurligne = id || null;
     if (idSurligne && marqueurs.has(idSurligne)) {
       const m = marqueurs.get(idSurligne);
-      m.setStyle(STYLE_SURBRILLANCE);
+      m.setStyle(styleSurbrillance());
       m.bringToFront && m.bringToFront();
     }
   }

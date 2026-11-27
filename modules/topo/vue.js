@@ -17,14 +17,15 @@
 function topoEtat() {
   if (!App.topo) App.topo = {
     filtres: { reseaux: [], lignes: [], groupes: [] },   // [] = tout afficher
-    reglages: { fond: "plan", couches: { arrets: true, lieux: false }, etiquettes: true },
+    reglages: { fond: "plan", couches: { arrets: true, lieux: false }, etiquettes: true, taille: "normal" },
     creation: false,      // bouton « Créer un arrêt » armé ?
     popover: null,        // cartouche dont la liste est ouverte ("reseaux"…)
     selection: null,       // id de l'objet sélectionné (explorateur/carte)
-    ples: { reseaux: true, lignes: true, arrets: true, lieux: true },   // V2.4 : catégories pliées de l'explorateur (true = dépliée)
-    recherche: ""          // V2.4 : recherche de l'explorateur
+    ples: { reseaux: true, lignes: true, arrets: true, lieux: true, chemins: true },   // V2.4 : catégories pliées de l'explorateur (true = dépliée) ; V2.7 : + itinéraires
+    recherche: "",          // V2.4 : recherche de l'explorateur
+    chemin: null            // V2.7 : mode création d'itinéraire { selection: [ids ordonnés] }
   };
-  if (!App.topo.ples) App.topo.ples = { reseaux: true, lignes: true, arrets: true, lieux: true };
+  if (!App.topo.ples) App.topo.ples = { reseaux: true, lignes: true, arrets: true, lieux: true, chemins: true };
   if (App.topo.recherche === undefined) App.topo.recherche = "";
   return App.topo;
 }
@@ -74,6 +75,19 @@ window.Topo.vue = (d, core) => {
   dessinerBande(racine.querySelector("#topo-onglets"), d, core, t);
   dessinerExplorateur(racine.querySelector("#topo-explorateur"), d, core, t);
 
+  /* V2.7 : en mode création d'itinéraire, une barre flottante AU-DESSUS
+     de la carte porte les boutons Valider / Annuler (demande de Jules). */
+  const cadreCarte = racine.querySelector("#topo-carte-cadre");
+  if (t.chemin && cadreCarte) {
+    cadreCarte.appendChild(core.h(`<div class="topo-chemin-barre">
+      <span>🧭 Itinéraire : <b>${t.chemin.selection.length}</b> arrêt(s) sélectionné(s) — cliquez les arrêts dans l'ordre (re-cliquez pour retirer)</span>
+      <button type="button" class="b-blanc" id="ch-annuler">✕ Annuler</button>
+      <button type="button" class="b-vert" id="ch-valider" ${t.chemin.selection.length ? "" : "disabled title=\"Sélectionnez au moins un arrêt\""}>✔ Valider</button>
+    </div>`));
+    cadreCarte.querySelector("#ch-annuler").onclick = () => { t.chemin = null; core.rafraichir(); };
+    cadreCarte.querySelector("#ch-valider").onclick = () => { if (t.chemin.selection.length) modalThermometre(d, core, t.chemin.selection.slice()); };
+  }
+
   setTimeout(() => {
     /* Hauteur exacte pour tenir sur UNE page sans défilement : on
        mesure où commence le cadre et on occupe tout le reste. */
@@ -91,8 +105,10 @@ window.Topo.vue = (d, core) => {
     if (ok) {
       TopoCarte.appliquer(t.reglages);
       /* Mode création armé : CHAQUE clic sur la carte ouvre la fenêtre
-         de création pré-remplie (le bouton reste armé). */
-      TopoCarte.clic((lat, lng) => { if (t.creation) formulaireArret(d, core, lat, lng); });
+         de création pré-remplie (le bouton reste armé).
+         V2.7 : en mode itinéraire, un clic sur le FOND de carte ne fait
+         rien (seuls les arrêts comptent). */
+      TopoCarte.clic((lat, lng) => { if (t.chemin) return; if (t.creation) formulaireArret(d, core, lat, lng); });
       rafraichirMarqueurs(d, core);
     }
   }, 0);
@@ -118,7 +134,21 @@ function rafraichirMarqueurs(d, core) {
   TopoCarte.majArrets(o.arrets, {
     etiquettes: t.reglages.etiquettes,
     lieux: o.lieux,                                  // V2.4 : TOUS les lieux, en carrés (couche ⚙)
-    selection: (a) => { t.selection = a.id; core.rafraichir(); },
+    cheminSel: t.chemin ? t.chemin.selection : null, // V2.7 : numéros d'ordre sur la carte
+    selection: (a) => {
+      /* V2.7 : en mode itinéraire, cliquer un arrêt l'AJOUTE à la
+         sélection (dans l'ordre des clics) ou le RETIRE s'il y était
+         déjà ; seuls les ARRÊTS comptent (pas les lieux). */
+      if (t.chemin) {
+        if (!d.topo.arrets.some(x => x.id === a.id)) return;
+        const i = t.chemin.selection.indexOf(a.id);
+        if (i >= 0) t.chemin.selection.splice(i, 1);
+        else t.chemin.selection.push(a.id);
+      } else {
+        t.selection = a.id;
+      }
+      core.rafraichir();
+    },
     /* Survol d'un point de la carte : surligne l'objet dans l'explorateur
        (modification directe du DOM, sans réaffichage complet : survoler
        la carte ne doit jamais déclencher de boucle de réaffichage). */
@@ -198,6 +228,13 @@ function dessinerBande(bande, d, core, t) {
     core.rafraichir();
   };
   bande.appendChild(bCreer);
+  /* V2.7 : bouton « Créer un itinéraire » — mode de sélection ordonnée
+     des arrêts sur la carte, avec barre Valider/Annuler au-dessus de la
+     carte puis fenêtre « thermomètre » (réordonner / ajouter / retirer,
+     nom, ligne de rattachement). */
+  const bChemin = core.h(`<button class="onglet ${t.chemin ? "arme" : ""}" title="Sélectionnez les arrêts DANS L'ORDRE en cliquant sur la carte, puis validez">🧭 Créer un itinéraire</button>`);
+  bChemin.onclick = () => { t.chemin = t.chemin ? null : { selection: [] }; core.rafraichir(); };
+  bande.appendChild(bChemin);
   /* Mode création armé : un bandeau orange rappelle quoi faire ensuite. */
   if (t.creation) bande.appendChild(core.h(`<span class="etiquette alerte">Mode création armé : cliquez sur la carte où créer l'arrêt</span>`));
   /* — les boutons suivants (chemins, imports…) s'inséreront ici — */
@@ -334,6 +371,25 @@ function dessinerExplorateur(cible, d, core) {
         centrer: sansGps ? null : [l.lat, l.lng],
         modifier: () => ficheLieu(d, core, l.id),
         supprimer: () => { const r = Topo.supprimerLieu(d, l.id); if (!r.ok) alert((r.erreurs || []).join(" ")); core.sauver(); core.rafraichir(); }
+      }));
+    });
+  }
+
+  /* ---------- 🧭 Itinéraires (V2.7 : chemins ordonnés d'arrêts) ---------- */
+  const chemins = d.topo.chemins || [];
+  const cheminsVisibles = chemins.filter(c => cherche(c));
+  const deplieChemins = titreCategorie(cible, core, t, "chemins", "🧭 Itinéraires", cheminsVisibles.length, dans(chemins.filter(c => cherche(c))));
+  if (deplieChemins) {
+    if (!chemins.length) cible.appendChild(core.h(`<p class="info-txt">Aucun itinéraire — « 🧭 Créer un itinéraire » au-dessus de la carte.</p>`));
+    else if (!cheminsVisibles.length) cible.appendChild(core.h(`<p class="info-txt">Aucun itinéraire ne correspond${q ? " à la recherche" : ""}.</p>`));
+    cheminsVisibles.forEach(c => {
+      const lg = d.lignes.find(l => l.id === c.ligneId);
+      cible.appendChild(itemObjet(core, t, {
+        id: c.id,
+        html: core.esc(c.nom) + ` <small>(${c.arrets.length} arrêt${c.arrets.length > 1 ? "s" : ""})</small>` + (lg ? ` <small>· ${core.esc(lg.nom)}</small>` : ""),
+        supprimable: true,
+        modifier: null,
+        supprimer: () => { Topo.supprimerChemin(d, c.id); core.sauver(); core.rafraichir(); }
       }));
     });
   }
@@ -601,6 +657,14 @@ function popupReglages(d, core) {
     <label><input type="checkbox" id="r-clieux" ${r.couches.lieux ? "checked" : ""}> Lieux (carrés, tous)</label>
     <h4>Étiquettes</h4>
     <label><input type="checkbox" id="r-etiq" ${r.etiquettes ? "checked" : ""}> Afficher le nom à côté des objets</label>
+    <h4>Taille des points d'arrêts</h4>
+    <p class="info-txt">Avec des centaines d'arrêts, des petits points gardent la carte lisible (V2.7).</p>
+    <select id="r-taille">
+      <option value="petit" ${r.taille === "petit" ? "selected" : ""}>Petits points</option>
+      <option value="normal" ${(r.taille || "normal") === "normal" ? "selected" : ""}>Normaux (par défaut)</option>
+      <option value="grand" ${r.taille === "grand" ? "selected" : ""}>Grands points</option>
+      <option value="tresgrand" ${r.taille === "tresgrand" ? "selected" : ""}>Très grands points</option>
+    </select>
     <div class="actions"><button type="button" class="b-blanc" id="r-fermer">Fermer</button>
     <button type="submit" class="b-bleu">Appliquer</button></div>
   </form>`);
@@ -609,7 +673,8 @@ function popupReglages(d, core) {
     t.reglages = {
       fond: f.querySelector('input[name="r-fond"]:checked') ? f.querySelector('input[name="r-fond"]:checked').value : "plan",
       couches: { arrets: f.querySelector("#r-carrets").checked, lieux: f.querySelector("#r-clieux").checked },
-      etiquettes: f.querySelector("#r-etiq").checked
+      etiquettes: f.querySelector("#r-etiq").checked,
+      taille: f.querySelector("#r-taille").value || "normal"
     };
     TopoCarte.appliquer(t.reglages);
     rafraichirMarqueurs(d, core);
@@ -621,3 +686,83 @@ function popupReglages(d, core) {
 }
 
 
+/* ----- V2.7 : FENÊTRE « THERMOMÈTRE » DE L'ITINÉRAIRE -----
+   Appelée par ✔ Valider de la barre de création. Y affiche la succession
+   des arrêts dans l'ordre des clics ; chaque ligne peut être montée,
+   descendue ou retirée ; un menu permet d'AJOUTER un arrêt à la fin.
+   On choisit le nom et la ligne de rattachement, puis Enregistrer. */
+function modalThermometre(d, core, ordreInitial) {
+  const t = topoEtat();
+  let ordre = ordreInitial.slice();          // copie locale : Annuler ne touche à rien.
+  const arretDe = (id) => d.topo.arrets.find(a => a.id === id) || { nom: "?", abrev: "?" };
+  const optionsLignes = [`<option value="">— Aucune ligne —</option>`]
+    .concat(d.lignes.map(l => `<option value="${core.esc(l.id)}">${core.esc(l.nom)} (${core.esc(l.abrev)})</option>`)).join("");
+
+  const f = core.h(`<form class="panneau-travail">
+    <h3>🧭 Itinéraire — thermomètre du chemin</h3>
+    <p class="info-txt">Voici la succession des arrêts, dans l'ordre où vous les avez cliqués. Réorganisez-la librement : ▲ monte, ▼ descend, ✕ retire. Le menu « Ajouter un arrêt » complète la fin du parcours.</p>
+    <div class="grille">
+      <div class="champ"><label>Nom de l'itinéraire</label>
+        <input id="th-nom" maxlength="64" required placeholder="Ex. Ligne 1 — aller Gare > Hôpital"/></div>
+      <div class="champ"><label>Ligne de rattachement</label>
+        <select id="th-ligne">${optionsLignes}</select></div>
+    </div>
+    <h4>Succession des arrêts</h4>
+    <div id="th-liste"></div>
+    <div class="champ" style="margin-top:10px;"><label>Ajouter un arrêt à la fin</label>
+      <select id="th-ajout"><option value="">— Choisir un arrêt —</option>
+        ${d.topo.arrets.map(a => `<option value="${core.esc(a.id)}">${core.esc(a.nom)} (${core.esc(a.abrev)})</option>`).join("")}
+      </select></div>
+    <div class="actions"><button type="button" class="b-blanc" id="th-fermer">Annuler</button>
+    <button type="submit" class="b-bleu">Enregistrer l'itinéraire</button></div>
+    <div id="th-erreurs"></div>
+  </form>`);
+
+  const zone = f.querySelector("#th-liste");
+  const dessinerListe = () => {
+    if (!ordre.length) { zone.innerHTML = `<p class="info-txt">Aucun arrêt — ajoutez-en au moins un ci-dessous.</p>`; return; }
+    zone.innerHTML = ordre.map((id, i) => {
+      const a = arretDe(id);
+      return `<div class="item-coche" style="justify-content:space-between;">
+        <span><span class="etiquette">${i + 1}</span> ${core.esc(a.nom)} (${core.esc(a.abrev)})</span>
+        <span>
+          <button type="button" data-th="up" data-i="${i}" ${i === 0 ? "disabled" : ""} title="Monter">▲</button>
+          <button type="button" data-th="down" data-i="${i}" ${i === ordre.length - 1 ? "disabled" : ""} title="Descendre">▼</button>
+          <button type="button" data-th="del" data-i="${i}" title="Retirer de l'itinéraire">✕</button>
+        </span></div>`;
+    }).join("");
+  };
+  zone.addEventListener("click", (ev) => {
+    const b = ev.target.closest("button[data-th]");
+    if (!b) return;
+    const i = Number(b.dataset.i);
+    if (b.dataset.th === "up" && i > 0) { const x = ordre.splice(i, 1)[0]; ordre.splice(i - 1, 0, x); }
+    if (b.dataset.th === "down" && i < ordre.length - 1) { const x = ordre.splice(i, 1)[0]; ordre.splice(i + 1, 0, x); }
+    if (b.dataset.th === "del") ordre.splice(i, 1);
+    dessinerListe();
+  });
+  f.querySelector("#th-ajout").onchange = (ev) => {
+    if (ev.target.value && !ordre.includes(ev.target.value)) { ordre.push(ev.target.value); dessinerListe(); }
+    ev.target.value = "";
+  };
+  dessinerListe();
+
+  f.onsubmit = (ev) => {
+    ev.preventDefault();
+    const r = Topo.creerChemin(d, {
+      nom: f.querySelector("#th-nom").value,
+      ligneId: f.querySelector("#th-ligne").value || null,
+      arrets: ordre
+    });
+    if (r.ok) {
+      core.sauver();
+      f.closest(".modal-fond").remove();
+      t.chemin = null;                        // le mode création se referme.
+      core.rafraichir();
+    } else {
+      f.querySelector("#th-erreurs").replaceChildren(core.h(`<p class="erreur">${r.erreurs.map(e => core.esc(e)).join("<br>")}</p>`));
+    }
+  };
+  f.querySelector("#th-fermer").onclick = () => f.closest(".modal-fond").remove();
+  core.modal(f);
+}

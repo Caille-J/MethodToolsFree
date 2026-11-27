@@ -24,7 +24,7 @@
 "use strict";
 window.Topo = (() => {
 
-  const SCHEMA = "topo-4";   // topo-1 : lieux. topo-2 : + arrêts (GPS sur le lieu). topo-3 : + GPS propre à chaque arrêt + caractéristique des lieux. topo-4 : + champs GTFS/NeTEx par arrêt et par lieu.
+  const SCHEMA = "topo-5";   // topo-1 : lieux. topo-2 : + arrêts (GPS sur le lieu). topo-3 : + GPS propre à chaque arrêt + caractéristique des lieux. topo-4 : + champs GTFS/NeTEx par arrêt et par lieu. topo-5 : + ITINÉRAIRES (chemins ordonnés d'arrêts, rattachables à une ligne).
 
   /* Migration paresseuse : crée l'espace topo à la volée, ou complète
      une instance topo-1/topo-2/topo-3 sans jamais rien casser. */
@@ -32,6 +32,7 @@ window.Topo = (() => {
     if (!d.topo) d.topo = { version: SCHEMA, lieux: [], arrets: [] };
     if (!Array.isArray(d.topo.lieux)) d.topo.lieux = [];
     if (!Array.isArray(d.topo.arrets)) d.topo.arrets = [];   // migration topo-1 → topo-2
+    if (!Array.isArray(d.topo.chemins)) d.topo.chemins = []; // migration topo-4 → topo-5 (V2.7)
     /* Migration topo-2 → topo-3 (V2.4, demande de Jules) : les arrêts
        portent leur PROPRE GPS, indépendant du lieu. Un arrêt existant
        hérite des coordonnées de son lieu (jusqu'ici elles étaient
@@ -306,7 +307,48 @@ function supprimerLieu(d, idLieu) {
   return { ok: true };
 }
 
+/* ---- V2.7 : ITINÉRAIRES (« thermomètre » du chemin) ----
+   Un itinéraire = un nom + une liste ORDONNÉE d'ids d'arrêts + une
+   ligne de rattachement (facultative). L'ORDRE est la donnée métier :
+   il est choisi par la succession des clics sur la carte, puis
+   réajustable dans la fenêtre « thermomètre » de la vue. */
+
+function validerChemin(d, chemin) {
+  const errs = [];
+  const nom = (chemin.nom || "").trim();
+  if (!nom) errs.push("Nom de l'itinéraire obligatoire.");
+  else if (nom.length > 64) errs.push("Nom : 64 caractères maximum.");
+  const ids = Array.isArray(chemin.arrets) ? chemin.arrets : [];
+  if (!ids.length) errs.push("Un itinéraire doit contenir AU MOINS un arrêt.");
+  ids.forEach((id, i) => {
+    if (!d.topo.arrets.some(a => a.id === id))
+      errs.push("Arrêt n° " + (i + 1) + " introuvable dans l'instance.");
+  });
+  if (chemin.ligneId && !d.lignes.some(l => l.id === chemin.ligneId))
+    errs.push("Ligne de rattachement introuvable.");
+  return errs;
+}
+
+function creerChemin(d, chemin) {
+  init(d);
+  const errs = validerChemin(d, chemin);
+  if (errs.length) return { ok: false, erreurs: errs };
+  const c = { id: nouvelId(d), nom: chemin.nom.trim(), ligneId: chemin.ligneId || null,
+              arrets: chemin.arrets.slice() };
+  if (!Array.isArray(d.topo.chemins)) d.topo.chemins = [];   // migration topo-4 → topo-5
+  d.topo.chemins.push(c);
+  return { ok: true, chemin: c };
+}
+
+function supprimerChemin(d, idChemin) {
+  init(d);
+  const n = d.topo.chemins.length;
+  d.topo.chemins = d.topo.chemins.filter(x => x.id !== idChemin);
+  return d.topo.chemins.length < n ? { ok: true } : { ok: false, erreurs: ["Itinéraire introuvable."] };
+}
+
   return { SCHEMA, init, nouvelId, abrevAuto, normaliserGtfs, LOCATION_TYPES,
          validerGtfs, validerLieu, creerLieu, validerArret, creerArret,
-         modifierArret, supprimerArret, modifierLieu, supprimerLieu };
+         modifierArret, supprimerArret, modifierLieu, supprimerLieu,
+         validerChemin, creerChemin, supprimerChemin };
 })();

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>HASTUS libre – V1 : Définition de réseau</title>
+<title>TASHEO – Définition de réseau</title>
 <style>
   /* ============ Style général — design system « V2 » (reprise des formes
      et couleurs du prototype, appliquée à TOUTES les fonctionnalités
@@ -103,6 +103,11 @@
   .topo-carte { position: relative; height: 100%; min-height: 0; border-radius: 20px; overflow: hidden; background: #e5eaf0; }
   .topo-carte > div:first-child { position: absolute; inset: 0; height: 100%; }
     .topo-carte #topo-carte-fallback { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 20px; pointer-events: none; }
+    /* V2.7 : barre flottante de création d'itinéraire (au-dessus de la
+       carte, z-index > calques Leaflet) + pastille de numéro d'ordre. */
+    .topo-chemin-barre { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 1100; background: #fff; border: 1px solid var(--line-strong); border-radius: 999px; box-shadow: var(--shadow-soft); padding: 8px 14px; display: flex; gap: 10px; align-items: center; font-size: 13px; max-width: 92%; flex-wrap: wrap; }
+    .topo-chemin-barre button { padding: 5px 10px; font-size: 12px; }
+    .topo-num { background: var(--primary); color: #fff; font-weight: 800; border-radius: 999px; padding: 0 6px; font-size: 11px; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
     /* ---- V2.3 : croix ✕ de l'explorateur, surbrillance de survol,
          tableau des arrêts plein écran (défilement interne) ---- */
     .item-objet .obj-suppr { float: right; border: none; background: none; color: #94a3b8; font-weight: 800; padding: 0 4px; cursor: pointer; font-size: 13px; }
@@ -237,7 +242,7 @@
 <div id="app"></div>
 <script>
 /* ================================================================
-   HASTUS libre – Version 1 : bloc « Définition du réseau »
+   TASHEO – Version 1 : bloc « Définition du réseau »
    ----------------------------------------------------------------
    ARCHITECTURE MODULAIRE (chaque section est indépendante) :
    1. NOYAU   : logique métier pure, sans aucune référence à l'affichage.
@@ -722,7 +727,7 @@ function rafraichir() {
 function vueIdentification() {
   const racine = h(`<div>
     <div class="topbar">
-      <span class="brand"><span class="brand-mark">🚌</span><span>HASTUS libre</span></span>
+      <span class="brand"><span class="brand-mark">🚌</span><span>TASHEO</span></span>
       <span class="info-txt">Version 1 — Définition du réseau</span>
     </div>
     <div class="conteneur" style="max-width:440px;margin-top:40px;">
@@ -816,7 +821,7 @@ function vueAccueil(u) {
   const insts = BD.mesInstances();
   const racine = h(`<div>
     <div class="topbar">
-      <span class="brand"><span class="brand-mark">🚌</span><span>HASTUS libre</span></span>
+      <span class="brand"><span class="brand-mark">🚌</span><span>TASHEO</span></span>
       <span class="inline-flex"><span class="info-txt">${esc(u.nom)}${u.admin ? " (admin)" : ""}</span>
       <button id="deco">Se déconnecter</button></span>
     </div>
@@ -1009,14 +1014,14 @@ function vueEspaceTravail(u) {
   </div>`);
   /* V2.1-ergo : la BANDE DES MODULES vit dans la barre supérieure (demande
      de Jules) — toujours accessible, quel que soit l'écran de l'instance.
-     Le bouton « ← Retour » est remplacé par le logo « 🚌 HASTUS libre »,
+     Le bouton « ← Retour » est remplacé par le logo « 🚌 TASHEO »,
      cliquable : il ramène au choix de l'instance. À droite, en symétrie :
      nom de l'instance + nom de l'utilisateur. */
   const racine = h(`<div>
     <div class="topbar">
       <span class="inline-flex">
         <button id="retour-accueil" class="brand" title="Retour au choix de l'instance">
-          <span class="brand-mark">🚌</span><span>HASTUS libre</span>
+          <span class="brand-mark">🚌</span><span>TASHEO</span>
         </button>
         <span class="bande-modules" id="bande-modules"></span>
       </span>
@@ -2918,7 +2923,7 @@ function lancerTests() {
     test("Topo : schéma versionné + lieu créé, doublon d'abréviation refusé", () => {
       const d = Noyau.instanceNeuve();
       const t = Topo.init(d);
-      assert(t.version === "topo-4" && Array.isArray(t.lieux), "d.topo doit exister au schéma topo-4");
+      assert(t.version === "topo-5" && Array.isArray(t.lieux) && Array.isArray(t.chemins), "d.topo doit exister au schéma topo-5 (V2.7 : + itinéraires)");
       const r = Topo.creerLieu(d, { nom: "Place de la République", abrev: "REP", lat: 1, lng: 2 });
       assert(r.ok, "La création d'un lieu valide doit réussir : " + (r.erreurs || []).join(" "));
       assert(t.lieux.length === 1 && t.lieux[0].id[0] === "t", "Le lieu doit être stocké avec un id topo");
@@ -3019,6 +3024,25 @@ function lancerTests() {
       assert(d.topo.arrets[0].lat === 47.5, "Déplacer le lieu ne doit pas déplacer l'arrêt");
       Topo.modifierArret(d, d.topo.arrets[0].id, { lat: 30, lng: 40 });
       assert(d.topo.lieux.find(l => l.id === rl.lieu.id).lat === 10, "Déplacer l'arrêt ne doit pas déplacer le lieu");
+    });
+    test("V2.7 : itinéraires — création ordonnée, validation, suppression", () => {
+      const d = Noyau.instanceNeuve(); Topo.init(d);
+      const r1 = Topo.creerArret(d, { nom: "Gare", abrev: "GAR", lat: 1, lng: 2 });
+      const r2 = Topo.creerArret(d, { nom: "Mairie", abrev: "MAI", lat: 3, lng: 4 });
+      const r3 = Topo.creerArret(d, { nom: "Hôpital", abrev: "HOP", lat: 5, lng: 6 });
+      assert(r1.ok && r2.ok && r3.ok, "Les 3 arrêts doivent être créés");
+      /* Un itinéraire = nom + liste ORDONNÉE d'arrêts + ligne facultative. */
+      const rc = Topo.creerChemin(d, { nom: "Aller Gare > Hôpital", ligneId: null, arrets: [r1.arret.id, r2.arret.id, r3.arret.id] });
+      assert(rc.ok, "La création d'itinéraire doit réussir : " + (rc.erreurs || []).join(" "));
+      assert(d.topo.chemins.length === 1 && d.topo.chemins[0].arrets.length === 3, "L'itinéraire doit être stocké avec ses 3 arrêts");
+      assert(d.topo.chemins[0].arrets[0] === r1.arret.id && d.topo.chemins[0].arrets[2] === r3.arret.id, "L'ORDRE des arrêts doit être conservé (thermomètre)");
+      /* Refus : sans nom, sans arrêt, arrêt inconnu, ligne inconnue. */
+      assert(!Topo.creerChemin(d, { nom: "", arrets: [r1.arret.id] }).ok, "Un itinéraire sans nom doit être refusé (V2.7)");
+      assert(!Topo.creerChemin(d, { nom: "Vide", arrets: [] }).ok, "Un itinéraire sans arrêt doit être refusé (V2.7)");
+      assert(!Topo.creerChemin(d, { nom: "Inconnu", arrets: ["tBIDON"] }).ok, "Un arrêt introuvable doit être refusé (V2.7)");
+      assert(!Topo.creerChemin(d, { nom: "Ligne ?", arrets: [r1.arret.id], ligneId: "oBIDON" }).ok, "Une ligne introuvable doit être refusée (V2.7)");
+      /* Suppression. */
+      assert(Topo.supprimerChemin(d, d.topo.chemins[0].id).ok && d.topo.chemins.length === 0, "L'itinéraire doit être supprimable");
     });
     test("V2.3 : supprimerLieu refusé si un arrêt y est rattaché ; modifierLieu ok", () => {
       const d = Noyau.instanceNeuve(); Topo.init(d);
