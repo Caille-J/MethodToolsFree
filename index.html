@@ -530,8 +530,13 @@ const Noyau = (() => {
 })();
 
 /* ============ 2. BD : persistance locale ============ */
+/* V2.7.1 : préférences d'affichage (choix de colonnes…) sous préfixe
+   "tasheo_", avec lecture de secours sur l'ancien préfixe "hastus_"
+   (transition : les anciennes préférences restent lisibles). */
+const prefLire = (cle) => { const v = localStorage.getItem("tasheo_" + cle); return v != null ? v : localStorage.getItem("hastus_" + cle); };
+const prefEcrire = (cle, val) => localStorage.setItem("tasheo_" + cle, val);
 const BD = (() => {
-  const CLE = "hastus_libre_v1";
+  const CLE = "tasheo_v1";   // V2.7.1 : nouvelle étiquette de sauvegarde (ex- "hastus_libre_v1", migré au chargement).
   let etat = null;
   /* Identifiant unique : horodatage + suffixe aléatoire. L'horodatage seul
      peut donner le MÊME id à deux créations dans la même milliseconde (bug
@@ -541,6 +546,10 @@ const BD = (() => {
   const uid = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
   function charger() {
+    /* V2.7.1 : migration douce — si rien sous la nouvelle clé, on reprend
+    les données de l'ancienne (qui reste en place, simple sauvegarde). */
+    if (localStorage.getItem(CLE) == null && localStorage.getItem("hastus_libre_v1") != null)
+      localStorage.setItem(CLE, localStorage.getItem("hastus_libre_v1"));
     try { etat = JSON.parse(localStorage.getItem(CLE)) || null; } catch (e) { etat = null; }
     if (!etat) etat = { utilisateurs: [], session: null, instances: [], donnees: {} };
     migrer(etat);
@@ -708,7 +717,7 @@ window.addEventListener("error", (ev) => afficherErreur(ev.message));
    B travaille sur l'ancien état — la refuser n'est pas nécessaire, le
    dernier enregistrement gagne, objet par objet.) */
 window.addEventListener("storage", (ev) => {
-  if (ev.key === "hastus_libre_v1") BD._raz();
+  if (ev.key === "tasheo_v1" || ev.key === "hastus_libre_v1") BD._raz();   // ancienne clé encore écoutée pendant la transition V2.7.1
 });
 
 /* Limites de sécurité (demandées + appliquées aussi côté données,
@@ -1052,7 +1061,7 @@ function vueEspaceTravail(u) {
   /* Puis chaque module enregistré via la fiche (ex. 🗺️ Topologie) : la bande
      s'agrandit au fil et à mesure des modules. Un module absent ou cassé ne
      bloque jamais la V1 : son bouton n'apparaît simplement pas. */
-  Hastus.modulesDeclares().forEach(m => {
+  Tasheo.modulesDeclares().forEach(m => {
     const cle = "mod:" + m.id;
     const b = h(`<button class="onglet ${App.vue === cle ? "actif" : ""}">${m.onglet}</button>`);
     b.onclick = () => { App.vue = cle; rafraichir(); };
@@ -1086,7 +1095,7 @@ function vueEspaceTravail(u) {
         contenu.appendChild(h(`<p class="erreur">La vue a échoué : ${esc(e.message)}</p>`));
       }
     } else if (App.vue === "arrets") {
-      try { contenu.appendChild(Topo.vueArrets(dOng, Hastus.core)); }
+      try { contenu.appendChild(Topo.vueArrets(dOng, Tasheo.core)); }
       catch (e) {
         afficherErreur("Vue Arrêts : " + e.message);
         contenu.appendChild(h(`<p class="erreur">La vue « Arrêts » a échoué : ${esc(e.message)}</p>`));
@@ -1094,7 +1103,7 @@ function vueEspaceTravail(u) {
     } else if (App.vue === "lieux") {
       /* V2.4 : tableau de gestion des lieux (même ergonomie que les
          arrêts : recherche, création, ✎/🗑, copie Excel, import). */
-      try { contenu.appendChild(Topo.vueLieux(dOng, Hastus.core)); }
+      try { contenu.appendChild(Topo.vueLieux(dOng, Tasheo.core)); }
       catch (e) {
         afficherErreur("Vue Lieux : " + e.message);
         contenu.appendChild(h(`<p class="erreur">La vue « Lieux » a échoué : ${esc(e.message)}</p>`));
@@ -1104,10 +1113,10 @@ function vueEspaceTravail(u) {
   if (App.vue === "catalogue") contenu.appendChild(vueCatalogue());
   /* Chaque module fournit SA vue (données de l'instance + fiche). Ses
      erreurs sont captées : bandeau rouge + message, JAMAIS un écran figé. */
-  Hastus.modulesDeclares().forEach(m => {
+  Tasheo.modulesDeclares().forEach(m => {
     if (App.vue !== "mod:" + m.id) return;
     try {
-      contenu.appendChild(m.vue(dOng, Hastus.core));
+      contenu.appendChild(m.vue(dOng, Tasheo.core));
     } catch (e) {
       afficherErreur("Module '" + m.id + "' : " + e.message);
       contenu.appendChild(h(`<p class="erreur">Le module « ${esc(m.onglet)} » a échoué : ${esc(e.message)}</p>`));
@@ -1172,7 +1181,7 @@ function colonnesDisponibles() {
   return [...COLONNES, ...calcU];
 }
 function colonnesAffichees() {
-  const pref = localStorage.getItem("hastus_colonnes_" + App.instanceOuverte.id);
+  const pref = prefLire("colonnes_" + App.instanceOuverte.id);
   return pref ? JSON.parse(pref) : ["abrev", "nom", "reseau", "contrat", "activite", "mode", "groupe", "nbVehicules"];
 }
 /* Valeur affichée d'une cellule. OPTIMISATION : « cache » (optionnel) =
@@ -1387,7 +1396,7 @@ function vueLignes() {
     pan.querySelector("#p-ann").onclick = () => pan.remove();
     pan.querySelector("#p-ok").onclick = () => {
       App.colonnes = travail.filter(cle => cochees.has(cle));
-      localStorage.setItem("hastus_colonnes_" + App.instanceOuverte.id, JSON.stringify(App.colonnes));
+      prefEcrire("colonnes_" + App.instanceOuverte.id, JSON.stringify(App.colonnes));
       rafraichir();
     };
     bCol.parentElement.appendChild(pan);
@@ -1918,12 +1927,12 @@ const RESEAU_COLONNES = [
 
 function vueReseaux() {
   const d = BD.donneesInstance(App.instanceOuverte.id);
-  const prefCle = "hastus_colonnes_reseaux_" + App.instanceOuverte.id;
+  const prefCle = "colonnes_reseaux_" + App.instanceOuverte.id;
   if (!App.barreReseaux) App.barreReseaux = { q: "", validite: "all", contrat: "all" };
   const b = App.barreReseaux;
   let colonnesChoisies;
   try {
-    const p = JSON.parse(localStorage.getItem(prefCle) || "null");
+    const p = JSON.parse(prefLire(prefCle) || "null");
     colonnesChoisies = Array.isArray(p) && p.length ? p : ["nom", "validiteDebut", "validiteFin", "nbLignes", "nbContrats"];
   } catch (e) { colonnesChoisies = ["nom", "validiteDebut", "validiteFin", "nbLignes", "nbContrats"]; }
   const q = String(b.q || "").trim().toLowerCase();
@@ -2096,12 +2105,12 @@ const CONTRAT_COLONNES = [
 
 function vueContrats() {
   const d = BD.donneesInstance(App.instanceOuverte.id);
-  const prefCle = "hastus_colonnes_contrats_" + App.instanceOuverte.id;
+  const prefCle = "colonnes_contrats_" + App.instanceOuverte.id;
   if (!App.barreContrats) App.barreContrats = { q: "", reseau: "all" };
   const b = App.barreContrats;
   let colonnesChoisies;
   try {
-    const p = JSON.parse(localStorage.getItem(prefCle) || "null");
+    const p = JSON.parse(prefLire(prefCle) || "null");
     colonnesChoisies = Array.isArray(p) && p.length ? p : ["nom", "reseaux", "nbLignes"];
   } catch (e) { colonnesChoisies = ["nom", "reseaux", "nbLignes"]; }
   const q = String(b.q || "").trim().toLowerCase();
@@ -2755,11 +2764,11 @@ function lancerTests() {
      départ, on travaille sur une base vierge, puis on restaure tout.
      Comme ça, lancer les tests ne touche jamais aux vraies données. */
   const isoler = (fn) => {
-    const backup = localStorage.getItem("hastus_libre_v1");
-    try { BD._raz(); localStorage.removeItem("hastus_libre_v1"); fn(); }
+    const backup = localStorage.getItem("tasheo_v1");
+    try { BD._raz(); localStorage.removeItem("tasheo_v1"); fn(); }
     finally {
-      if (backup === null) localStorage.removeItem("hastus_libre_v1");
-      else localStorage.setItem("hastus_libre_v1", backup);
+      if (backup === null) localStorage.removeItem("tasheo_v1");
+      else localStorage.setItem("tasheo_v1", backup);
       BD._raz(); // le prochain accès relira l'état restauré
     }
   };
@@ -2887,34 +2896,34 @@ function lancerTests() {
   });
     /* ---- V1.12 : la fiche modules (contrat de branchement) ---- */
   test("Fiche modules : enregistrement, doublon d'id refusé, vue branchée", () => {
-    const avant = Hastus.modulesDeclares().length;
-    const r = Hastus.enregistrerModule({ id: "test-topo", version: "9", onglet: "🧪 Topo test",
+    const avant = Tasheo.modulesDeclares().length;
+    const r = Tasheo.enregistrerModule({ id: "test-topo", version: "9", onglet: "🧪 Topo test",
       vue: (d, core) => {
         assert(d && d.catalogue, "Le module doit recevoir les données de l'instance");
         assert(core.h && core.sauver, "Le module doit recevoir la fiche (h, sauver…)");
         return core.h("<p>ok</p>");
       } });
     assert(r.ok, "L'enregistrement devrait réussir : " + (r.erreur || ""));
-    assert(Hastus.modulesDeclares().length === avant + 1, "Le module doit être listé");
-    const r2 = Hastus.enregistrerModule({ id: "test-topo", version: "9", onglet: "Doublon", vue: () => null });
+    assert(Tasheo.modulesDeclares().length === avant + 1, "Le module doit être listé");
+    const r2 = Tasheo.enregistrerModule({ id: "test-topo", version: "9", onglet: "Doublon", vue: () => null });
     assert(!r2.ok, "Un doublon d'id doit être refusé");
-    const r3 = Hastus.enregistrerModule({ onglet: "Sans id", vue: () => null });
+    const r3 = Tasheo.enregistrerModule({ onglet: "Sans id", vue: () => null });
     assert(!r3.ok, "Un module sans id doit être refusé");
-    Hastus._retirer("test-topo");   // nettoyage : le test ne pollue pas l'appli
-    assert(Hastus.modulesDeclares().length === avant, "Le retrait interne doit nettoyer la liste");
+    Tasheo._retirer("test-topo");   // nettoyage : le test ne pollue pas l'appli
+    assert(Tasheo.modulesDeclares().length === avant, "Le retrait interne doit nettoyer la liste");
   });
   test("Fiche modules : un module qui plante ne bloque pas les autres", () => {
-    const avant = Hastus.modulesDeclares().length;
-    const r = Hastus.enregistrerModule({ id: "test-casse", version: "9", onglet: "💥", vue: () => { throw new Error("boom"); } });
+    const avant = Tasheo.modulesDeclares().length;
+    const r = Tasheo.enregistrerModule({ id: "test-casse", version: "9", onglet: "💥", vue: () => { throw new Error("boom"); } });
     assert(r.ok, "Un module défaillant doit quand même s'enregistrer (isolation)");
     let remonte = false;
-    try { Hastus.modulesDeclares().find(m => m.id === "test-casse").vue({ catalogue: {} }, Hastus.core); }
+    try { Tasheo.modulesDeclares().find(m => m.id === "test-casse").vue({ catalogue: {} }, Tasheo.core); }
     catch (e) { remonte = true; }
     assert(remonte, "L'erreur du module doit remonter à l'appelant (l'espace de travail la capte), pas être avalée");
-    const rOk = Hastus.enregistrerModule({ id: "test-sain", version: "9", onglet: "✅", vue: () => h("<p>ok</p>") });
+    const rOk = Tasheo.enregistrerModule({ id: "test-sain", version: "9", onglet: "✅", vue: () => h("<p>ok</p>") });
     assert(rOk.ok, "Un module sain doit pouvoir s'enregistrer après un défaillant");
-    Hastus._retirer("test-casse"); Hastus._retirer("test-sain");
-    assert(Hastus.modulesDeclares().length === avant, "Nettoyage complet");
+    Tasheo._retirer("test-casse"); Tasheo._retirer("test-sain");
+    assert(Tasheo.modulesDeclares().length === avant, "Nettoyage complet");
   });
 
   /* ---- V2.1 : tests du module topo (exécutés SEULEMENT si le module est
@@ -2933,7 +2942,7 @@ function lancerTests() {
       assert(!r3.ok, "Un lieu sans nom doit être refusé");
     });
     test("Topo : module branché + données vivant dans l'instance (persistantes)", () => {
-      assert(Hastus.modulesDeclares().some(m => m.id === "topo"), "Le module topo doit être enregistré");
+      assert(Tasheo.modulesDeclares().some(m => m.id === "topo"), "Le module topo doit être enregistré");
       const d = Noyau.instanceNeuve();
       Topo.init(d);
       assert(d.topo !== undefined, "L'espace topo doit vivre DANS les données de l'instance");
@@ -3072,10 +3081,10 @@ function lancerTests() {
   
 /* ============ 5. FICHE MODULES (V1.12) : le point de branchement ============ */
 /* Contrat : la V1 reste maîtresse de ses données. Un module ne modifie JAMAIS
-   les données en direct — il passe par Hastus.core (données de l'instance
+   les données en direct — il passe par Tasheo.core (données de l'instance
    ouverte, sauvegarde, fabrique d'éléments, rafraîchissement…).
    Un module (fichier <script> séparé, chargé APRÈS celui-ci) s'enregistre :
-     Hastus.enregistrerModule({
+     Tasheo.enregistrerModule({
        id: "topo",              // identifiant unique du module
        version: "2.0",          // version du module
        onglet: "🗺️ Topologie",  // libellé de l'onglet ajouté à l'espace de travail
@@ -3084,7 +3093,7 @@ function lancerTests() {
      });
    Si le fichier du module est absent (ou en échec) : la V1 fonctionne
    normalement, l'onglet n'apparaît pas. C'est l'indépendance voulue. */
-const Hastus = (() => {
+const Tasheo = (() => {
   const modules = [];
   const core = () => ({
     version: "1.12",
@@ -3116,14 +3125,14 @@ const Hastus = (() => {
   return { enregistrerModule, modulesDeclares: () => modules.slice(),
            _retirer, get core() { return core(); } };
 })();
-window.Hastus = Hastus;
+window.Tasheo = Tasheo;
 
 /* ============ Démarrage ============ */
 BD.charger();
 rafraichir();
 </script>
 <!-- V2.1 — MODULE TOPO : chargé APRÈS le script principal, il se branche
-     tout seul via la fiche Hastus. Si ces fichiers sont absents ou cassés,
+     tout seul via la fiche Tasheo. Si ces fichiers sont absents ou cassés,
      la V1 continue de fonctionner sans l'onglet Topologie. -->
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="modules/topo/donnees.js"></script>

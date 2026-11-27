@@ -1,7 +1,7 @@
 /* V2.2 — Module TOPO, MANIFESTE : branche le module sur la V1 via la
-   fiche Hastus. Chargé en DERNIER (après donnees.js, carte.js, vue.js). */
+   fiche Tasheo. Chargé en DERNIER (après donnees.js, carte.js, vue.js). */
 "use strict";
-Hastus.enregistrerModule({
+Tasheo.enregistrerModule({
   id: "topo",
   version: "2.2-ecran",
   onglet: "🗺️ Topologie",

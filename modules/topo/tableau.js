@@ -27,7 +27,7 @@ const ARRET_COLONNES = [
 
 window.Topo.vueArrets = (d, core) => {
   Topo.init(d);
-  const prefCle = "hastus_colonnes_arrets_" + (App.instanceOuverte ? App.instanceOuverte.id : "?");
+  const prefCle = "colonnes_arrets_" + (App.instanceOuverte ? App.instanceOuverte.id : "?");
   const lieuDe = (a) => d.topo.lieux.find(l => l.id === a.lieuId) || {};
   const valCol = (a, cle) => {
     if (cle === "lieu") return lieuDe(a).nom || "—";
@@ -40,7 +40,7 @@ window.Topo.vueArrets = (d, core) => {
   /* Préférences de colonnes (mémorisées par instance, comme les lignes). */
   let colonnesChoisies;
   try {
-    const p = JSON.parse(localStorage.getItem(prefCle) || "null");
+    const p = JSON.parse(prefLire(prefCle) || "null");
     colonnesChoisies = Array.isArray(p) && p.length ? p : ["abrev", "nom", "lieu", "lat", "lng", "gps"];
   } catch (e) { colonnesChoisies = ["abrev", "nom", "lieu", "lat", "lng", "gps"]; }
   if (!App.barreArrets) App.barreArrets = { q: "", lieu: "all", gps: "all" };
@@ -336,7 +336,7 @@ const LIEU_COLONNES = [
 
 window.Topo.vueLieux = (d, core) => {
   Topo.init(d);
-  const prefCle = "hastus_colonnes_lieux_" + (App.instanceOuverte ? App.instanceOuverte.id : "?");
+  const prefCle = "colonnes_lieux_" + (App.instanceOuverte ? App.instanceOuverte.id : "?");
   if (!App.barreLieux) App.barreLieux = { q: "", caract: "all", gps: "all" };
   const q = String(App.barreLieux.q || "").trim().toLowerCase();
   const nbArretsParLieu = new Map();
@@ -345,7 +345,7 @@ window.Topo.vueLieux = (d, core) => {
   /* Préférences de colonnes (mémorisées par instance, comme les lignes). */
   let colonnesChoisies;
   try {
-    const p = JSON.parse(localStorage.getItem(prefCle) || "null");
+    const p = JSON.parse(prefLire(prefCle) || "null");
     colonnesChoisies = Array.isArray(p) && p.length ? p : ["abrev", "nom", "caract", "lat", "lng", "nbArrets", "gps"];
   } catch (e) { colonnesChoisies = ["abrev", "nom", "caract", "lat", "lng", "nbArrets", "gps"]; }
   const cles = ["id", ...colonnesChoisies];
